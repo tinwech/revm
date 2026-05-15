@@ -307,9 +307,12 @@ impl EthFrame<EthInterpreter> {
 
         // warm load account.
         journal.load_account(created_address)?;
+        if journal.has_non_empty_storage(created_address)? {
+            return return_error(InstructionResult::CreateCollision);
+        }
 
         // Create account, transfer funds and make the journal checkpoint.
-        let checkpoint = match context.journal_mut().create_account_checkpoint(
+        let checkpoint = match journal.create_account_checkpoint(
             inputs.caller(),
             created_address,
             inputs.value(),

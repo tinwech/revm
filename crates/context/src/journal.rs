@@ -269,6 +269,12 @@ impl<DB: Database, ENTRY: JournalEntryTr> JournalTr for Journal<DB, ENTRY> {
     }
 
     #[inline]
+    fn has_non_empty_storage(&mut self, address: Address) -> Result<bool, DB::Error> {
+        self.inner
+            .has_non_empty_storage(&mut self.database, address)
+    }
+
+    #[inline]
     fn load_account_mut_skip_cold_load(
         &mut self,
         address: Address,

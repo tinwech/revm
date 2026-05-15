@@ -55,6 +55,18 @@ where
             Self::Right(db) => db.storage_by_account_id(address, account_id, storage_key),
         }
     }
+
+    fn has_non_empty_storage(
+        &mut self,
+        address: Address,
+        storage: &[(StorageKey, StorageValue)],
+        storage_known: bool,
+    ) -> Result<bool, Self::Error> {
+        match self {
+            Self::Left(db) => db.has_non_empty_storage(address, storage, storage_known),
+            Self::Right(db) => db.has_non_empty_storage(address, storage, storage_known),
+        }
+    }
 }
 
 impl<L, R> DatabaseCommit for Either<L, R>
@@ -118,6 +130,18 @@ where
         match self {
             Self::Left(db) => db.storage_by_account_id_ref(address, account_id, storage_key),
             Self::Right(db) => db.storage_by_account_id_ref(address, account_id, storage_key),
+        }
+    }
+
+    fn has_non_empty_storage_ref(
+        &self,
+        address: Address,
+        storage: &[(StorageKey, StorageValue)],
+        storage_known: bool,
+    ) -> Result<bool, Self::Error> {
+        match self {
+            Self::Left(db) => db.has_non_empty_storage_ref(address, storage, storage_known),
+            Self::Right(db) => db.has_non_empty_storage_ref(address, storage, storage_known),
         }
     }
 }

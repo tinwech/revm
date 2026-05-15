@@ -13,6 +13,11 @@ use std::vec::Vec;
 /// A [Database] implementation that stores all state changes in memory.
 pub type InMemoryDB = CacheDB<EmptyDB>;
 
+#[inline]
+fn storage_overlay_has_non_zero(storage: &[(StorageKey, StorageValue)]) -> bool {
+    storage.iter().any(|(_, value)| !value.is_zero())
+}
+
 /// A cache used in [CacheDB]. Its kept separate so it can be used independently.
 ///
 /// Accounts and code are stored in two separate maps, the `accounts` map maps addresses to [DbAccount],
@@ -378,6 +383,44 @@ impl<ExtDB: DatabaseRef> Database for CacheDB<ExtDB> {
         }
     }
 
+    fn has_non_empty_storage(
+        &mut self,
+        address: Address,
+        storage: &[(StorageKey, StorageValue)],
+        storage_known: bool,
+    ) -> Result<bool, Self::Error> {
+        if storage_known {
+            return Ok(storage_overlay_has_non_zero(storage));
+        }
+
+        match self.cache.accounts.get(&address) {
+            Some(acc_entry) => {
+                let mut merged_storage: StorageKeyMap<StorageValue> = acc_entry
+                    .storage
+                    .iter()
+                    .map(|(key, value)| (*key, *value))
+                    .collect();
+                merged_storage.extend(storage.iter().copied());
+
+                if merged_storage.values().any(|value| !value.is_zero()) {
+                    return Ok(true);
+                }
+
+                if matches!(
+                    acc_entry.account_state,
+                    AccountState::StorageCleared | AccountState::NotExisting
+                ) {
+                    return Ok(false);
+                }
+
+                let merged_storage = merged_storage.into_iter().collect::<Vec<_>>();
+                self.db
+                    .has_non_empty_storage_ref(address, &merged_storage, false)
+            }
+            None => self.db.has_non_empty_storage_ref(address, storage, false),
+        }
+    }
+
     fn block_hash(&mut self, number: u64) -> Result<B256, Self::Error> {
         match self.cache.block_hashes.entry(U256::from(number)) {
             Entry::Occupied(entry) => Ok(*entry.get()),
@@ -427,6 +470,44 @@ impl<ExtDB: DatabaseRef> DatabaseRef for CacheDB<ExtDB> {
                 }
             },
             None => self.db.storage_ref(address, index),
+        }
+    }
+
+    fn has_non_empty_storage_ref(
+        &self,
+        address: Address,
+        storage: &[(StorageKey, StorageValue)],
+        storage_known: bool,
+    ) -> Result<bool, Self::Error> {
+        if storage_known {
+            return Ok(storage_overlay_has_non_zero(storage));
+        }
+
+        match self.cache.accounts.get(&address) {
+            Some(acc_entry) => {
+                let mut merged_storage: StorageKeyMap<StorageValue> = acc_entry
+                    .storage
+                    .iter()
+                    .map(|(key, value)| (*key, *value))
+                    .collect();
+                merged_storage.extend(storage.iter().copied());
+
+                if merged_storage.values().any(|value| !value.is_zero()) {
+                    return Ok(true);
+                }
+
+                if matches!(
+                    acc_entry.account_state,
+                    AccountState::StorageCleared | AccountState::NotExisting
+                ) {
+                    return Ok(false);
+                }
+
+                let merged_storage = merged_storage.into_iter().collect::<Vec<_>>();
+                self.db
+                    .has_non_empty_storage_ref(address, &merged_storage, false)
+            }
+            None => self.db.has_non_empty_storage_ref(address, storage, false),
         }
     }
 

@@ -82,6 +82,23 @@ pub trait Database {
         self.storage(address, storage_key)
     }
 
+    /// Returns whether the account has any non-zero storage under the provided overlay.
+    ///
+    /// `storage` contains current in-memory storage values that should override the database
+    /// values for the same keys. If `storage_known` is true, the provided overlay is treated as
+    /// the complete current storage for the account and the backing database must be ignored.
+    #[inline]
+    fn has_non_empty_storage(
+        &mut self,
+        _address: Address,
+        storage: &[(StorageKey, StorageValue)],
+        storage_known: bool,
+    ) -> Result<bool, Self::Error> {
+        let has_local_storage = storage.iter().any(|(_, value)| !value.is_zero());
+        let _ = storage_known;
+        Ok(has_local_storage)
+    }
+
     /// Gets block hash by block number.
     fn block_hash(&mut self, number: u64) -> Result<B256, Self::Error>;
 }
@@ -164,6 +181,21 @@ pub trait DatabaseRef {
         self.storage_ref(address, storage_key)
     }
 
+    /// Returns whether the account has any non-zero storage under the provided overlay.
+    ///
+    /// See [`Database::has_non_empty_storage`] for the overlay semantics.
+    #[inline]
+    fn has_non_empty_storage_ref(
+        &self,
+        _address: Address,
+        storage: &[(StorageKey, StorageValue)],
+        storage_known: bool,
+    ) -> Result<bool, Self::Error> {
+        let has_local_storage = storage.iter().any(|(_, value)| !value.is_zero());
+        let _ = storage_known;
+        Ok(has_local_storage)
+    }
+
     /// Gets block hash by block number.
     fn block_hash_ref(&self, number: u64) -> Result<B256, Self::Error>;
 }
@@ -213,6 +245,17 @@ impl<T: DatabaseRef> Database for WrapDatabaseRef<T> {
     }
 
     #[inline]
+    fn has_non_empty_storage(
+        &mut self,
+        address: Address,
+        storage: &[(StorageKey, StorageValue)],
+        storage_known: bool,
+    ) -> Result<bool, Self::Error> {
+        self.0
+            .has_non_empty_storage_ref(address, storage, storage_known)
+    }
+
+    #[inline]
     fn block_hash(&mut self, number: u64) -> Result<B256, Self::Error> {
         self.0.block_hash_ref(number)
     }
@@ -256,6 +299,17 @@ impl<T: DatabaseRef> DatabaseRef for WrapDatabaseRef<T> {
     ) -> Result<StorageValue, Self::Error> {
         self.0
             .storage_by_account_id_ref(address, account_id, storage_key)
+    }
+
+    #[inline]
+    fn has_non_empty_storage_ref(
+        &self,
+        address: Address,
+        storage: &[(StorageKey, StorageValue)],
+        storage_known: bool,
+    ) -> Result<bool, Self::Error> {
+        self.0
+            .has_non_empty_storage_ref(address, storage, storage_known)
     }
 
     #[inline]

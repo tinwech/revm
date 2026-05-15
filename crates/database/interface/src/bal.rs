@@ -376,6 +376,18 @@ impl<DB: Database> Database for BalDatabase<DB> {
             .map_err(EvmDatabaseError::Database)
     }
 
+    #[inline]
+    fn has_non_empty_storage(
+        &mut self,
+        address: Address,
+        storage: &[(StorageKey, StorageValue)],
+        storage_known: bool,
+    ) -> Result<bool, Self::Error> {
+        self.db
+            .has_non_empty_storage(address, storage, storage_known)
+            .map_err(EvmDatabaseError::Database)
+    }
+
     fn block_hash(&mut self, number: u64) -> Result<B256, Self::Error> {
         self.db
             .block_hash(number)

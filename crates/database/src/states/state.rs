@@ -14,7 +14,7 @@ use state::{
     bal::{alloy::AlloyBal, Bal, BlockAccessIndex},
     Account, AccountId, AccountInfo,
 };
-use std::{boxed::Box, sync::Arc};
+use std::{boxed::Box, sync::Arc, vec::Vec};
 
 /// Database boxed with a lifetime and Send
 pub type DBBox<'a, E> = Box<dyn Database<Error = E> + Send + 'a>;
@@ -78,6 +78,11 @@ impl State<EmptyDB> {
     pub fn builder() -> StateBuilder<EmptyDB> {
         StateBuilder::default()
     }
+}
+
+#[inline]
+fn storage_overlay_has_non_zero(storage: &[(StorageKey, StorageValue)]) -> bool {
+    storage.iter().any(|(_, value)| !value.is_zero())
 }
 
 impl<DB: Database> State<DB> {
@@ -353,6 +358,73 @@ impl<DB: Database> Database for State<DB> {
             .map_err(EvmDatabaseError::Database)
     }
 
+    fn has_non_empty_storage(
+        &mut self,
+        address: Address,
+        storage: &[(StorageKey, StorageValue)],
+        storage_known: bool,
+    ) -> Result<bool, Self::Error> {
+        if storage_known {
+            return Ok(storage_overlay_has_non_zero(storage));
+        }
+
+        if let Some(account) = self.cache.accounts.get(&address) {
+            let mut merged_storage: HashMap<StorageKey, StorageValue> = account
+                .account
+                .as_ref()
+                .map(|account| {
+                    account
+                        .storage
+                        .iter()
+                        .map(|(key, value)| (*key, *value))
+                        .collect()
+                })
+                .unwrap_or_default();
+            merged_storage.extend(storage.iter().copied());
+
+            if merged_storage.values().any(|value| !value.is_zero()) {
+                return Ok(true);
+            }
+            if account.status.is_storage_known() {
+                return Ok(false);
+            }
+
+            let merged_storage = merged_storage.into_iter().collect::<Vec<_>>();
+            return self
+                .database
+                .has_non_empty_storage(address, &merged_storage, false)
+                .map_err(EvmDatabaseError::Database);
+        }
+
+        if self.use_preloaded_bundle {
+            if let Some(account) = self.bundle_state.account(&address) {
+                let mut merged_storage: HashMap<StorageKey, StorageValue> = account
+                    .storage
+                    .iter()
+                    .map(|(key, value)| (*key, value.present_value))
+                    .collect();
+                merged_storage.extend(storage.iter().copied());
+
+                if merged_storage.values().any(|value| !value.is_zero()) {
+                    return Ok(true);
+                }
+                if account.status.is_storage_known() {
+                    return Ok(false);
+                }
+
+                let merged_storage = merged_storage.into_iter().collect::<Vec<_>>();
+                return self
+                    .database
+                    .has_non_empty_storage(address, &merged_storage, false)
+                    .map_err(EvmDatabaseError::Database);
+            }
+        }
+
+        self.database
+            .has_non_empty_storage(address, storage, false)
+            .map_err(EvmDatabaseError::Database)
+    }
+
     fn block_hash(&mut self, number: u64) -> Result<B256, Self::Error> {
         // Check cache first
         if let Some(hash) = self.block_hashes.get(number) {
@@ -485,6 +557,73 @@ impl<DB: DatabaseRef> DatabaseRef for State<DB> {
         // If not found, load it from database
         self.database
             .storage_ref(address, index)
+            .map_err(EvmDatabaseError::Database)
+    }
+
+    fn has_non_empty_storage_ref(
+        &self,
+        address: Address,
+        storage: &[(StorageKey, StorageValue)],
+        storage_known: bool,
+    ) -> Result<bool, Self::Error> {
+        if storage_known {
+            return Ok(storage_overlay_has_non_zero(storage));
+        }
+
+        if let Some(account) = self.cache.accounts.get(&address) {
+            let mut merged_storage: HashMap<StorageKey, StorageValue> = account
+                .account
+                .as_ref()
+                .map(|account| {
+                    account
+                        .storage
+                        .iter()
+                        .map(|(key, value)| (*key, *value))
+                        .collect()
+                })
+                .unwrap_or_default();
+            merged_storage.extend(storage.iter().copied());
+
+            if merged_storage.values().any(|value| !value.is_zero()) {
+                return Ok(true);
+            }
+            if account.status.is_storage_known() {
+                return Ok(false);
+            }
+
+            let merged_storage = merged_storage.into_iter().collect::<Vec<_>>();
+            return self
+                .database
+                .has_non_empty_storage_ref(address, &merged_storage, false)
+                .map_err(EvmDatabaseError::Database);
+        }
+
+        if self.use_preloaded_bundle {
+            if let Some(account) = self.bundle_state.account(&address) {
+                let mut merged_storage: HashMap<StorageKey, StorageValue> = account
+                    .storage
+                    .iter()
+                    .map(|(key, value)| (*key, value.present_value))
+                    .collect();
+                merged_storage.extend(storage.iter().copied());
+
+                if merged_storage.values().any(|value| !value.is_zero()) {
+                    return Ok(true);
+                }
+                if account.status.is_storage_known() {
+                    return Ok(false);
+                }
+
+                let merged_storage = merged_storage.into_iter().collect::<Vec<_>>();
+                return self
+                    .database
+                    .has_non_empty_storage_ref(address, &merged_storage, false)
+                    .map_err(EvmDatabaseError::Database);
+            }
+        }
+
+        self.database
+            .has_non_empty_storage_ref(address, storage, false)
             .map_err(EvmDatabaseError::Database)
     }
 

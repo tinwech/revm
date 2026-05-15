@@ -730,6 +730,28 @@ impl<ENTRY: JournalEntryTr> JournalInner<ENTRY> {
             .map_err(JournalLoadError::unwrap_db_error)
     }
 
+    /// Returns whether the loaded account has any non-zero storage in the current state.
+    ///
+    /// The account must already be loaded so that journal-local storage writes can be used as
+    /// an overlay on top of the backing database.
+    #[inline]
+    pub fn has_non_empty_storage<DB: Database>(
+        &mut self,
+        db: &mut DB,
+        address: Address,
+    ) -> Result<bool, DB::Error> {
+        let account = self.state.get(&address).unwrap();
+        let storage_known = account.is_created()
+            || account.is_loaded_as_not_existing()
+            || (account.is_selfdestructed() && !self.cfg.spec.is_enabled_in(CANCUN));
+        let storage = account
+            .storage
+            .iter()
+            .map(|(key, slot)| (*key, slot.present_value()))
+            .collect::<Vec<_>>();
+        db.has_non_empty_storage(address, &storage, storage_known)
+    }
+
     /// Loads account into memory. If account is EIP-7702 type it will additionally
     /// load delegated account.
     ///
